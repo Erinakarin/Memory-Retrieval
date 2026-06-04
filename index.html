@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>MEMORY RETRIEVAL</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap');
+
+        :root {
+            --bg: #050505;
+            --cell-bg: #111;
+            --cell-border: #222;
+            --glow-cyan: #0ff;
+            --glow-purple: #b0f;
+            --success: #0f0;
+            --fail: #f00;
+            --text-main: #e0e0e0;
+            --text-dim: #777;
+        }
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg);
+            color: var(--text-main);
+            font-family: 'Share Tech Mono', monospace;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            text-transform: uppercase;
+        }
+
+        /* Scanline and Noise Effects */
+        .scanlines {
+            position: fixed;
+            top: 0; left: 0; width: 100vw; height: 100vh;
+            background: linear-gradient(to bottom, rgba(255,255,255,0), rgba(255,255,255,0) 50%, rgba(0,0,0,0.2) 50%, rgba(0,0,0,0.2));
+            background-size: 100% 4px;
+            pointer-events: none;
+            z-index: 100;
+        }
+        
+        .noise {
+            position: fixed;
+            top: 0; left: 0; width: 100vw; height: 100vh;
+            pointer-events: none;
+            z-index: 99;
+            opacity: 0.03;
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+        }
+
+        /* Container & Screens */
+        #app {
+            position: relative;
+            width: 100%;
+            max-width: 600px;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            padding: 20px;
+            z-index: 10;
+        }
+
+        .screen {
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            height: 100%;
+            width: 100%;
+            text-align: center;
+            animation: fadeIn 0.5s ease-out;
+        }
+        .screen.active { display: flex; }
+
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+        /* Typography */
+        h1 { font-size: 2.5rem; color: var(--glow-cyan); text-shadow: 0 0 15px var(--glow-cyan); margin-bottom: 0.5rem; letter-spacing: 2px; }
+        h2 { font-size: 1.5rem; color: var(--glow-purple); margin-bottom: 1.5rem; font-weight: normal; }
+        p { font-size: 1rem; color: var(--text-dim); margin-bottom: 1rem; line-height: 1.5; }
+        .highlight { color: var(--text-main); }
+        .system-msg { color: var(--glow-cyan); min-height: 1.5rem; margin-bottom: 1rem; font-size: 1.1rem; text-shadow: 0 0 5px var(--glow-cyan); }
+
+        /* UI Elements */
+        .top-bar {
+            display: flex;
+            justify-content: space-between;
+            width: 100%;
+            margin-bottom: 20px;
+            font-size: 0.9rem;
+            color: var(--glow-cyan);
+            border-bottom: 1px solid var(--glow-cyan);
+            padding-bottom: 10px;
+        }
+        
+        .progress-container {
+            width: 100%;
+            height: 4px;
+            background: #222;
+            margin-bottom: 20px;
+            position: relative;
+        }
+        .progress-bar {
+            height: 100%;
+            background: var(--glow-cyan);
+            width: 100%;
+            box-shadow: 0 0 10px var(--glow-cyan);
+            transition: width 0.1s linear;
+        }
+
+        /* Buttons */
+        button {
+            background: transparent;
+            color: var(--glow-cyan);
+            border: 1px solid var(--glow-cyan);
+            padding: 12px 24px;
+            font-family: inherit;
+            font-size: 1.1rem;
+            cursor: pointer;
+            text-transform: uppercase;
+            transition: all 0.2s;
+            margin-top: 20px;
+            letter-spacing: 1px;
+            position: relative;
+            overflow: hidden;
+        }
+        button:hover {
+            background: var(--glow-cyan);
+            color: var(--bg);
+            box-shadow: 0 0 20px var(--glow-cyan);
+        }
+        button:active { transform: scale(0.95); }
+        button:disabled {
+            border-color: #444; color: #444; cursor: not-allowed; background: transparent; box-shadow: none;
+        }
+        
+        .btn-small { padding: 5px 10px; font-size: 0.8rem; margin-top: 0; }
+
+        /* Grid */
+        .grid-container {
+            width: 100%;
+            max-width: 450px;
+            aspect-ratio: 1;
+            margin: 0 auto;
+            position: relative;
+        }
+        
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(10, 1fr);
+            grid-template-rows: repeat(10, 1fr);
+            gap: 2px;
+            width: 100%;
+            height: 100%;
+            background: var(--cell-border);
+            border: 2px solid var(--cell-border);
+            padding: 2px;
+        }
+
+        .cell {
+            background-color: var(--cell-bg);
+            transition: background-color 0.15s, box-shadow 0.15s;
+            cursor: pointer;
+            touch-action: manipulation;
+        }
+
+        /* Cell States */
+        .grid.interactive .cell:hover { background-color: #2a2a2a; }
+        
+        .cell.pattern { background-color: var(--glow-cyan); box-shadow: 0 0 12px var(--glow-cyan); }
+        .cell.selected { background-color: var(--glow-cyan); box-shadow: 0 0 12px var(--glow-cyan); }
+        .cell.fake { background-color: var(--glow-purple); box-shadow: 0 0 12px var(--glow-purple); animation: pulse 0.3s ease-in-out; }
+        
+        .cell.eval-correct { background-color: var(--success); box-shadow: 0 0 12px var(--success); }
+        .cell.eval-incorrect { background-color: var(--fail); box-shadow: 0 0 12px var(--fail); }
+        .cell.eval-missed { background-color: #000; border: 1px solid var(--glow-cyan); box-shadow: inset 0 0 10px var(--glow-cyan); }
+
+        @keyframes pulse {
+            0% { opacity: 0.5; }
+            50% { opacity: 1; }
+            100% { opacity: 0.5; }
+        }
+
+        /* Glitch Effect */
+        .glitch-active {
+            animation: glitchEffect 0.2s linear infinite;
+        }
+
+        @keyframes glitchEffect {
+            0% { transform: translate(0); filter: hue-rotate(0deg); }
+            20% { transform: translate(-5px, 2px); filter: hue-rotate(90deg); }
+            40% { transform: translate(5px, -2px); filter: hue-rotate(-90deg) invert(10%); }
+            60% { transform: translate(-2px, 5px); opacity: 0.8; }
+            80% { transform: translate(2px, -5px); opacity: 1; }
+            100% { transform: translate(0); filter: hue-rotate(0deg); }
+        }
+
+        /* Stats Table */
+        .stats-table { width: 100%; max-width: 300px; margin: 20px auto; text-align: left; border-collapse: collapse; }
+        .stats-table td { padding: 8px 0; border-bottom: 1px dashed #333; }
+        .stats-table td:last-child { text-align: right; color: var(--glow-cyan); }
+
+    </style>
+</head>
+<body>
+
+    <div class="scanlines"></div>
+    <div class="noise"></div>
+
+    <div id="app">
+        <div id="intro-screen" class="screen active">
+            <h1>MEMORY RETRIEVAL</h1>
+            <h2>A Pattern Reconstruction Experiment</h2>
+            <div style="margin: 30px 0;">
+                <p>Memories decay.</p>
+                <p>Patterns survive.</p>
+                <p>Reconstruct what remains.</p>
+            </div>
+            <button onclick="startGame()">BEGIN RETRIEVAL</button>
+        </div>
+
+        <div id="game-screen" class="screen">
+            <div class="top-bar">
+                <div id="level-display">LVL: 1</div>
+                <div id="req-display">REQ: 80%</div>
+                <div>
+                    <button class="btn-small" onclick="toggleMute()" id="mute-btn">MUTE</button>
+                    <button class="btn-small" onclick="quitGame()">ABORT</button>
+                </div>
+            </div>
+
+            <div class="system-msg" id="system-msg">Awaiting signal...</div>
+            
+            <div class="progress-container">
+                <div class="progress-bar" id="timer-bar"></div>
+            </div>
+
+            <div class="grid-container" id="grid-container">
+                <div class="grid" id="main-grid"></div>
+            </div>
+
+            <button id="submit-btn" style="display: none;" onclick="submitMemory()">SUBMIT MEMORY</button>
+        </div>
+
+        <div id="result-screen" class="screen">
+            <h1 id="result-title">RETRIEVAL FAILED</h1>
+            <h2 id="result-subtitle">Memory lost to entropy.</h2>
+            
+            <table class="stats-table">
+                <tr><td>Correct Cells:</td><td id="res-correct">0</td></tr>
+                <tr><td>Incorrect Cells:</td><td id="res-incorrect">0</td></tr>
+                <tr><td>Missed Cells:</td><td id="res-missed">0</td></tr>
+                <tr><td>Accuracy:</td><td id="res-accuracy">0%</td></tr>
+            </table>
+
+            <button id="result-action-btn" onclick="nextAction()">RETRY</button>
+        </div>
+
+        <div id="victory-screen" class="screen">
+            <h1>MEMORY PRESERVED</h1>
+            <div style="margin: 20px 0;">
+                <p>Against entropy.</p>
+                <p>Against degradation.</p>
+                <p>Against noise.</p>
+                <br>
+                <p class="highlight">The pattern survived.</p>
+                <p>You successfully reconstructed every memory fragment.</p>
+            </div>
+
+            <table class="stats-table">
+                <tr><td>Final Accuracy:</td><td id="vic-final-acc">0%</td></tr>
+                <tr><td>Highest Accuracy:</td><td id="vic-high-acc">0%</td></tr>
+                <tr><td>Total Games:</td><td id="vic-games">0</td></tr>
+            </table>
+
+            <button onclick="resetToTitle()">BEGIN NEW EXPERIMENT</button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * LEVEL CONFIGURATIONS
+         */
+        const LEVELS = [
+            { id: 1, cells: 5,  time: 10, reqAcc: 80, noise: 0,  entropy: false },
+            { id: 2, cells: 8,  time: 10, reqAcc: 85, noise: 0,  entropy: false },
+            { id: 3, cells: 12, time: 10, reqAcc: 85, noise: 0,  entropy: false },
+            { id: 4, cells: 16, time: 9,  reqAcc: 90, noise: 0,  entropy: false },
+            { id: 5, cells: 20, time: 9,  reqAcc: 90, noise: 0,  entropy: false },
+            { id: 6, cells: 25, time: 8,  reqAcc: 90, noise: 0,  entropy: false },
+            { id: 7, cells: 30, time: 8,  reqAcc: 92, noise: 5,  entropy: false },
+            { id: 8, cells: 35, time: 7,  reqAcc: 92, noise: 8,  entropy: true },
+            { id: 9, cells: 40, time: 6,  reqAcc: 94, noise: 12, entropy: true },
+            { id: 10,cells: 45, time: 5,  reqAcc: 95, noise: 15, entropy: true }
+        ];
+
+        const FLAVOR_TEXTS = [
+            "Retrieving memory fragment...",
+            "Scanning archive...",
+            "Signal degradation detected...",
+            "Reconstructing pattern...",
+            "Entropy increasing...",
+            "Memory corruption detected...",
+            "Pattern recovered..."
+        ];
+
+        /**
+         * STATE MANAGEMENT
+         */
+        let state = {
+            level: 1,
+            phase: 'IDLE', // IDLE, OBSERVE, RECALL
+            pattern: new Set(),
+            playerSelection: new Set(),
+            timerInterval: null,
+            noiseInterval: null,
+            entropyInterval: null,
+            audioEnabled: true,
+            audioInited: false,
+            stats: { highestLevel: 1, highestAccuracy: 0, gamesPlayed: 0 }
+        };
+
+        // DOM Elements
+        const screens = {
+            intro: document.getElementById('intro-screen'),
+            game: document.getElementById('game-screen'),
+            result: document.getElementById('result-screen'),
+            victory: document.getElementById('victory-screen')
+        };
+        const mainGrid = document.getElementById('main-grid');
+        const sysMsg = document.getElementById('system-msg');
+        const timerBar = document.getElementById('timer-bar');
+        const submitBtn = document.getElementById('submit-btn');
+
+        /**
+         * AUDIO SYSTEM (Web Audio API)
+         */
+        let audioCtx;
+        function initAudio() {
+            if (state.audioInited) return;
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            audioCtx = new AudioContext();
+            state.audioInited = true;
+        }
+
+        function playSound(type) {
+            if (!state.audioEnabled || !audioCtx) return;
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+
+            const now = audioCtx.currentTime;
+
+            switch(type) {
+                case 'click': // Soft digital click
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(800, now);
+                    osc.frequency.exponentialRampToValueAtTime(300, now + 0.05);
+                    gain.gain.setValueAtTime(0.3, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.05);
+                    osc.start(now);
+                    osc.stop(now + 0.05);
+                    break;
+                case 'success': // Ascending synth
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(440, now);
+                    osc.frequency.setValueAtTime(554.37, now + 0.1); // C#
+                    osc.frequency.setValueAtTime(659.25, now + 0.2); // E
+                    gain.gain.setValueAtTime(0.1, now);
+                    gain.gain.linearRampToValueAtTime(0, now + 0.5);
+                    osc.start(now);
+                    osc.stop(now + 0.5);
+                    break;
+                case 'fail': // Glitch/low square
+                    osc.type = 'square';
+                    osc.frequency.setValueAtTime(150, now);
+                    osc.frequency.linearRampToValueAtTime(50, now + 0.3);
+                    gain.gain.setValueAtTime(0.2, now);
+                    gain.gain.linearRampToValueAtTime(0, now + 0.3);
+                    osc.start(now);
+                    osc.stop(now + 0.3);
+                    break;
+                case 'glitch': // Noise flash
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(100 + Math.random()*500, now);
+                    gain.gain.setValueAtTime(0.1, now);
+                    gain.gain.linearRampToValueAtTime(0, now + 0.1);
+                    osc.start(now);
+                    osc.stop(now + 0.1);
+                    break;
+                case 'victory': // Long ambient
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(440, now);
+                    gain.gain.setValueAtTime(0, now);
+                    gain.gain.linearRampToValueAtTime(0.2, now + 1);
+                    gain.gain.linearRampToValueAtTime(0, now + 4);
+                    osc.start(now);
+                    osc.stop(now + 4);
+                    break;
+            }
+        }
+
+        function toggleMute() {
+            state.audioEnabled = !state.audioEnabled;
+            document.getElementById('mute-btn').innerText = state.audioEnabled ? "MUTE" : "UNMUTE";
+        }
+
+        /**
+         * STORAGE SYSTEM
+         */
+        function loadStats() {
+            const saved = localStorage.getItem('memoryRetrievalStats');
+            if (saved) state.stats = JSON.parse(saved);
+        }
+        function saveStats() {
+            localStorage.setItem('memoryRetrievalStats', JSON.stringify(state.stats));
+        }
+
+        /**
+         * GRID SYSTEM
+         */
+        function createGrid() {
+            mainGrid.innerHTML = '';
+            for (let i = 0; i < 100; i++) {
+                const cell = document.createElement('div');
+                cell.classList.add('cell');
+                cell.dataset.index = i;
+                cell.addEventListener('mousedown', () => handleCellClick(i));
+                mainGrid.appendChild(cell);
+            }
+        }
+
+        function getCell(index) { return mainGrid.children[index]; }
+
+        function clearGridVisuals() {
+            for(let i=0; i<100; i++) {
+                getCell(i).className = 'cell';
+            }
+        }
+
+        /**
+         * CORE LOGIC
+         */
+        function switchScreen(screenName) {
+            Object.values(screens).forEach(s => s.classList.remove('active'));
+            screens[screenName].classList.add('active');
+        }
+
+        async function startGame() {
+            initAudio();
+            loadStats();
+            state.stats.gamesPlayed++;
+            saveStats();
+            state.level = 1;
+            switchScreen('game');
+            runLevel();
+        }
+
+        function quitGame() {
+            clearTimers();
+            document.getElementById('app').classList.remove('glitch-active');
+            switchScreen('intro');
+        }
+
+        async function runLevel() {
+            const lvlData = LEVELS[state.level - 1];
+            state.phase = 'IDLE';
+            state.pattern.clear();
+            state.playerSelection.clear();
+            submitBtn.style.display = 'none';
+            mainGrid.classList.remove('interactive');
+            clearGridVisuals();
+            timerBar.style.width = '100%';
+
+            // Update Top Bar
+            document.getElementById('level-display').innerText = `LVL: ${state.level}`;
+            document.getElementById('req-display').innerText = `REQ: ${lvlData.reqAcc}%`;
+
+            // Step 1
+            sysMsg.innerText = "Memory detected.";
+            await sleep(1000);
+
+            // Generate Pattern
+            generatePattern(lvlData.cells);
+            
+            // Random flavor text
+            if(Math.random() > 0.5) {
+                sysMsg.innerText = FLAVOR_TEXTS[Math.floor(Math.random() * FLAVOR_TEXTS.length)];
+                await sleep(800);
+            }
+
+            // Step 2 & 3: Observe
+            state.phase = 'OBSERVE';
+            sysMsg.innerText = "Encoding memory...";
+            drawPattern();
+
+            // Start Noise & Entropy if applicable
+            startEffects(lvlData);
+
+            await runCountdown(lvlData.time);
+
+            // Step 4: Hide
+            clearTimers();
+            clearGridVisuals();
+            document.getElementById('app').classList.remove('glitch-active'); // ensure entropy stops
+            
+            sysMsg.innerText = "Memory degradation detected.";
+            await sleep(1000);
+            sysMsg.innerText = "Reconstruct the pattern.";
+            
+            // Step 5: Recall
+            state.phase = 'RECALL';
+            mainGrid.classList.add('interactive');
+            submitBtn.style.display = 'block';
+            timerBar.style.width = '0%'; // Hidden/Empty during recall
+        }
+
+        function generatePattern(count) {
+            // Cluster generation via Random Walk / BFS approach
+            let start = Math.floor(Math.random() * 100);
+            state.pattern.add(start);
+
+            while(state.pattern.size < count) {
+                let cells = Array.from(state.pattern);
+                let base = cells[Math.floor(Math.random() * cells.length)];
+                
+                let neighbors = [base-10, base+10, base-1, base+1];
+                let validNeighbors = neighbors.filter(n => 
+                    n >= 0 && n < 100 && 
+                    !(base % 10 === 0 && n === base - 1) && // left edge wrapping
+                    !(base % 10 === 9 && n === base + 1) && // right edge wrapping
+                    !state.pattern.has(n)
+                );
+
+                if(validNeighbors.length > 0) {
+                    let next = validNeighbors[Math.floor(Math.random() * validNeighbors.length)];
+                    state.pattern.add(next);
+                }
+            }
+        }
+
+        function drawPattern() {
+            state.pattern.forEach(index => {
+                getCell(index).classList.add('pattern');
+            });
+        }
+
+        function handleCellClick(index) {
+            if (state.phase !== 'RECALL') return;
+            playSound('click');
+
+            const cell = getCell(index);
+            if (state.playerSelection.has(index)) {
+                state.playerSelection.delete(index);
+                cell.classList.remove('selected');
+            } else {
+                state.playerSelection.add(index);
+                cell.classList.add('selected');
+            }
+        }
+
+        function submitMemory() {
+            submitBtn.disabled = true;
+            sysMsg.innerText = "Evaluating...";
+            mainGrid.classList.remove('interactive');
+            state.phase = 'EVALUATE';
+            setTimeout(evaluateLevel, 800);
+        }
+
+        function evaluateLevel() {
+            const lvlData = LEVELS[state.level - 1];
+            let correct = 0, incorrect = 0, missed = 0;
+
+            // Analyze
+            for(let i=0; i<100; i++) {
+                const cell = getCell(i);
+                cell.className = 'cell'; // reset classes for eval display
+
+                const isPattern = state.pattern.has(i);
+                const isSelected = state.playerSelection.has(i);
+
+                if (isPattern && isSelected) {
+                    correct++;
+                    cell.classList.add('eval-correct');
+                } else if (!isPattern && isSelected) {
+                    incorrect++;
+                    cell.classList.add('eval-incorrect');
+                } else if (isPattern && !isSelected) {
+                    missed++;
+                    cell.classList.add('eval-missed');
+                }
+            }
+
+            const total = correct + incorrect + missed;
+            const accuracy = total === 0 ? 0 : Math.round((correct / total) * 100);
+
+            // Update Stats
+            if(accuracy > state.stats.highestAccuracy) state.stats.highestAccuracy = accuracy;
+            if(state.level > state.stats.highestLevel && accuracy >= lvlData.reqAcc) {
+                state.stats.highestLevel = state.level;
+            }
+            saveStats();
+
+            submitBtn.disabled = false;
+            
+            if (accuracy >= lvlData.reqAcc) {
+                playSound('success');
+                if (state.level === 10) {
+                    showVictory(accuracy);
+                } else {
+                    showResult(true, correct, incorrect, missed, accuracy);
+                }
+            } else {
+                playSound('fail');
+                showResult(false, correct, incorrect, missed, accuracy);
+            }
+        }
+
+        function showResult(passed, c, i, m, acc) {
+            switchScreen('result');
+            document.getElementById('res-correct').innerText = c;
+            document.getElementById('res-incorrect').innerText = i;
+            document.getElementById('res-missed').innerText = m;
+            document.getElementById('res-accuracy').innerText = acc + '%';
+
+            const title = document.getElementById('result-title');
+            const sub = document.getElementById('result-subtitle');
+            const btn = document.getElementById('result-action-btn');
+
+            if (passed) {
+                title.innerText = "PATTERN RETRIEVED";
+                title.style.color = "var(--success)";
+                title.style.textShadow = "0 0 15px var(--success)";
+                sub.innerText = "Memory reconstruction successful.";
+                sub.style.color = "var(--text-dim)";
+                btn.innerText = "NEXT LEVEL";
+                btn.onclick = () => { state.level++; runLevel(); switchScreen('game'); };
+            } else {
+                title.innerText = "RETRIEVAL FAILED";
+                title.style.color = "var(--fail)";
+                title.style.textShadow = "0 0 15px var(--fail)";
+                sub.innerText = "Memory lost to entropy.";
+                sub.style.color = "var(--fail)";
+                btn.innerText = "RETRY";
+                btn.onclick = () => { runLevel(); switchScreen('game'); };
+                
+                // Trigger screen glitch on failure
+                document.getElementById('app').classList.add('glitch-active');
+                setTimeout(() => document.getElementById('app').classList.remove('glitch-active'), 500);
+            }
+        }
+
+        function showVictory(finalAcc) {
+            playSound('victory');
+            switchScreen('victory');
+            document.getElementById('vic-final-acc').innerText = finalAcc + '%';
+            document.getElementById('vic-high-acc').innerText = state.stats.highestAccuracy + '%';
+            document.getElementById('vic-games').innerText = state.stats.gamesPlayed;
+        }
+
+        function resetToTitle() {
+            switchScreen('intro');
+        }
+
+        /**
+         * EFFECTS & UTILS
+         */
+        const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+        function runCountdown(seconds) {
+            return new Promise(resolve => {
+                let msLeft = seconds * 1000;
+                const totalMs = msLeft;
+                
+                state.timerInterval = setInterval(() => {
+                    msLeft -= 50;
+                    timerBar.style.width = `${(msLeft / totalMs) * 100}%`;
+                    
+                    if (msLeft <= 0) {
+                        clearInterval(state.timerInterval);
+                        resolve();
+                    }
+                }, 50);
+            });
+        }
+
+        function startEffects(lvlData) {
+            // Noise (Fake Cells)
+            if (lvlData.noise > 0) {
+                let fakeCellsTriggered = 0;
+                
+                const spawnNoise = () => {
+                    if (state.phase !== 'OBSERVE' || fakeCellsTriggered >= lvlData.noise) {
+                        clearInterval(state.noiseInterval);
+                        return;
+                    }
+                    
+                    let emptyCells = [];
+                    for(let i=0; i<100; i++) {
+                        if(!state.pattern.has(i) && !getCell(i).classList.contains('fake')) {
+                            emptyCells.push(i);
+                        }
+                    }
+
+                    if(emptyCells.length > 0) {
+                        let target = emptyCells[Math.floor(Math.random() * emptyCells.length)];
+                        let cell = getCell(target);
+                        cell.classList.add('fake');
+                        playSound('glitch');
+                        fakeCellsTriggered++;
+                        
+                        // remove fake cell quickly
+                        setTimeout(() => {
+                            if(state.phase === 'OBSERVE') cell.classList.remove('fake');
+                        }, 300);
+                    }
+                };
+                
+                // Randomly spawn noise during observation
+                state.noiseInterval = setInterval(spawnNoise, (lvlData.time * 1000) / (lvlData.noise + 2));
+            }
+
+            // Entropy (Screen Glitches)
+            if (lvlData.entropy) {
+                state.entropyInterval = setInterval(() => {
+                    if (state.phase !== 'OBSERVE') {
+                        clearInterval(state.entropyInterval);
+                        return;
+                    }
+                    if(Math.random() > 0.6) {
+                        playSound('glitch');
+                        document.getElementById('app').classList.add('glitch-active');
+                        setTimeout(() => {
+                            document.getElementById('app').classList.remove('glitch-active');
+                        }, 150 + Math.random() * 200);
+                    }
+                }, 1000);
+            }
+        }
+
+        function clearTimers() {
+            clearInterval(state.timerInterval);
+            clearInterval(state.noiseInterval);
+            clearInterval(state.entropyInterval);
+        }
+
+        // Init
+        document.addEventListener('DOMContentLoaded', () => {
+            createGrid();
+            loadStats();
+        });
+
+    </script>
+</body>
+</html>
